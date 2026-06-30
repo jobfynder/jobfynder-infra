@@ -1,0 +1,20 @@
+services:
+  typesense:
+    image: typesense/typesense:0.25.2
+    container_name: jobfynder-typesense
+    restart: unless-stopped
+    command: >
+      --data-dir /data
+      --api-key=${TYPESENSE_API_KEY}
+      --enable-cors
+    volumes:
+      - typesense_data:/data
+    networks:
+      - intelligence_net
+
+networks:
+  intelligence_net:
+    driver: bridge
+
+volumes:
+  typesense_data:
