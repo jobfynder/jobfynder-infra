@@ -12,6 +12,32 @@ services:
     networks:
       - intelligence_net
 
+  hermes-api:
+    image: ghcr.io/jobfynder-admin/hermes-api:latest
+    container_name: jobfynder-hermes-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      - typesense
+    networks:
+      - intelligence_net
+    profiles:
+      - hermes
+
+  hermes-worker:
+    image: ghcr.io/jobfynder-admin/hermes-worker:latest
+    container_name: jobfynder-hermes-worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      - typesense
+    networks:
+      - intelligence_net
+    profiles:
+      - hermes
+
 networks:
   intelligence_net:
     driver: bridge
