@@ -10,6 +10,7 @@ from comm_gateway.config import (
     TELEGRAM_WEBHOOK_SECRET,
 )
 from comm_gateway.hermes_client import send_to_hermes
+from comm_gateway.telegram_outbound import deliver_hermes_telegram_response
 from comm_gateway.telegram import (
     normalize_telegram_update,
     send_telegram_message,
@@ -71,36 +72,24 @@ async def telegram_webhook(
     chat = message.get("chat") or {}
     chat_id = chat.get("id")
 
-    outbound_result = None
+    outbound_results: list[dict[str, Any]] = []
 
     if chat_id is not None:
-        status_code = hermes_result.get("status_code")
-        response = hermes_result.get("response") or {}
+        outbound_results = await deliver_hermes_telegram_response(
+            chat_id=chat_id,
+            hermes_result=hermes_result,
+        )
 
-        if status_code == 200:
-            draft_type = response.get("draft_object_type")
-            document_kind = response.get("document_kind")
-
-            reply_text = (
-                f"Jobfynder received your {document_kind or 'submission'}."
-            )
-
-            if draft_type:
-                reply_text += f"\nDraft created: {draft_type}"
-
-            outbound_result = await send_telegram_message(
-                chat_id=chat_id,
-                text=reply_text,
-            )
-        else:
-            outbound_result = await send_telegram_message(
-                chat_id=chat_id,
-                text="Jobfynder could not process this message. Please try again.",
-            )
+    outbound_result = (
+        outbound_results[0]
+        if outbound_results
+        else None
+    )
 
     return {
         "status": "processed",
         "normalized": normalized,
         "hermes": hermes_result,
         "telegram_outbound": outbound_result,
+        "telegram_outbound_messages": outbound_results,
     }

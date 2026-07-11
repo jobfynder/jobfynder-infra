@@ -68,6 +68,7 @@ def normalize_telegram_update(payload: dict[str, Any]) -> dict[str, Any]:
 async def send_telegram_message(
     chat_id: str | int,
     text: str,
+    reply_markup: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not TELEGRAM_BOT_TOKEN:
         return {
@@ -75,13 +76,18 @@ async def send_telegram_message(
             "reason": "telegram_bot_token_missing",
         }
 
+    request_payload: dict[str, Any] = {
+        "chat_id": chat_id,
+        "text": text,
+    }
+
+    if reply_markup is not None:
+        request_payload["reply_markup"] = reply_markup
+
     async with httpx.AsyncClient(timeout=20) as client:
         response = await client.post(
             telegram_api_url("sendMessage"),
-            json={
-                "chat_id": chat_id,
-                "text": text,
-            },
+            json=request_payload,
         )
 
     try:
