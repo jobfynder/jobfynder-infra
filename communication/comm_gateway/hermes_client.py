@@ -36,14 +36,31 @@ async def send_to_hermes(payload: dict[str, Any]) -> dict[str, Any]:
         "X-Jobfynder-Signature": build_signature(timestamp, body),
     }
 
-    async with httpx.AsyncClient(timeout=30) as client:
-        response = await client.post(
-            f"{HERMES_BASE_URL}/internal/comm/intake",
-            content=body,
-            headers=headers,
-        )
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.post(
+                f"{HERMES_BASE_URL}/internal/comm/intake",
+                content=body,
+                headers=headers,
+            )
+    except httpx.TimeoutException:
+        return {
+            "status": "error",
+            "reason": "hermes_request_timeout",
+        }
+    except httpx.RequestError as exc:
+        return {
+            "status": "error",
+            "reason": "hermes_request_failed",
+            "detail": str(exc),
+        }
+
+    try:
+        response_body = response.json()
+    except ValueError:
+        response_body = {"raw": response.text}
 
     return {
         "status_code": response.status_code,
-        "response": response.json(),
+        "response": response_body,
     }

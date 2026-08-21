@@ -10,6 +10,7 @@ from comm_gateway.config import (
     TELEGRAM_WEBHOOK_SECRET,
 )
 from comm_gateway.hermes_client import send_to_hermes
+from comm_gateway.ratelimit import RateLimitMiddleware
 from comm_gateway.telegram_outbound import deliver_hermes_telegram_response
 from comm_gateway.telegram import (
     normalize_telegram_update,
@@ -21,6 +22,12 @@ app = FastAPI(
     title="Jobfynder COMM Gateway",
     version="0.1.0",
 )
+
+# Per-IP, per-path sliding window. The Telegram webhook is the noisiest
+# legitimate path (bursts during high message volume) so it gets a wider
+# allowance than the read-only status endpoints, which have no legitimate
+# reason to be called more than a handful of times a minute.
+app.add_middleware(RateLimitMiddleware, limit=120, window_seconds=60)
 
 
 @app.get("/health")
