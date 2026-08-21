@@ -8,6 +8,9 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    depends_on:
+      - rabbitmq
+      - redis
     # No "ports:" mapping -- comm-gateway is reached only through the npm
     # container's TLS-terminated proxy at comm.jobfynder.com. Both
     # containers share the communication_default bridge network, so npm
@@ -15,6 +18,23 @@ services:
     # publish. Previously published as 8080:8080, which let anyone bypass
     # TLS entirely and hit the app directly over plain HTTP -- removed
     # 2026-08-21.
+
+  comm-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.comm-gateway
+    container_name: jobfynder-comm-worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    command: ["python", "-m", "comm_gateway.worker"]
+    depends_on:
+      - rabbitmq
+      - redis
+    # Same image as comm-gateway, different entrypoint -- consumes the
+    # intake queue, calls Hermes, delivers the Telegram reply, and owns
+    # the retry/dead-letter logic (comm_gateway/worker.py). Added
+    # 2026-08-21 alongside the RabbitMQ wiring itself.
 
   npm:
     image: jc21/nginx-proxy-manager:latest

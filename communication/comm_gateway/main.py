@@ -9,13 +9,10 @@ from comm_gateway.config import (
     TELEGRAM_BOT_TOKEN,
     TELEGRAM_WEBHOOK_SECRET,
 )
-from comm_gateway.hermes_client import send_to_hermes
+from comm_gateway.idempotency import claim_message
+from comm_gateway.queue import get_channel, publish_intake
 from comm_gateway.ratelimit import RateLimitMiddleware
-from comm_gateway.telegram_outbound import deliver_hermes_telegram_response
-from comm_gateway.telegram import (
-    normalize_telegram_update,
-    send_telegram_message,
-)
+from comm_gateway.telegram import normalize_telegram_update
 
 
 app = FastAPI(
@@ -28,6 +25,15 @@ app = FastAPI(
 # allowance than the read-only status endpoints, which have no legitimate
 # reason to be called more than a handful of times a minute.
 app.add_middleware(RateLimitMiddleware, limit=120, window_seconds=60)
+
+
+@app.on_event("startup")
+async def declare_queue_topology() -> None:
+    # Declares the intake/retry/dead-letter exchanges and queues so they
+    # exist before the first webhook arrives, even if the worker process
+    # hasn't started yet (declarations are idempotent -- the worker
+    # declares the same topology on its own startup too).
+    await get_channel()
 
 
 @app.get("/health")
@@ -73,30 +79,48 @@ async def telegram_webhook(
         )
 
     normalized = normalize_telegram_update(payload)
-    hermes_result = await send_to_hermes(normalized)
+
+    # Added 2026-08-21. Telegram retries a webhook delivery on timeout;
+    # this claim is atomic (Redis SETNX+EX) so a retried delivery is
+    # acknowledged without being processed (or queued) a second time.
+    is_new = await claim_message(
+        channel=normalized["channel"],
+        source_message_id=normalized["source_message_id"],
+    )
+
+    if not is_new:
+        return {
+            "status": "duplicate",
+            "normalized": normalized,
+        }
 
     message = payload.get("message") or {}
     chat = message.get("chat") or {}
     chat_id = chat.get("id")
 
-    outbound_results: list[dict[str, Any]] = []
+    if chat_id is None:
+        # No chat to reply to -- nothing useful to queue.
+        return {
+            "status": "ignored",
+            "reason": "no_chat_id",
+            "normalized": normalized,
+        }
 
-    if chat_id is not None:
-        outbound_results = await deliver_hermes_telegram_response(
-            chat_id=chat_id,
-            hermes_result=hermes_result,
-        )
-
-    outbound_result = (
-        outbound_results[0]
-        if outbound_results
-        else None
+    # Added 2026-08-21. Processing (the call to Hermes and the reply
+    # delivery) now happens in a separate worker process consuming this
+    # queue -- see comm_gateway/worker.py. This request acknowledges
+    # Telegram immediately rather than waiting on the full round-trip,
+    # and a transient Hermes failure is retried by the worker instead of
+    # silently failing this one request.
+    await publish_intake(
+        {
+            "normalized": normalized,
+            "chat_id": chat_id,
+            "retry_count": 0,
+        }
     )
 
     return {
-        "status": "processed",
+        "status": "queued",
         "normalized": normalized,
-        "hermes": hermes_result,
-        "telegram_outbound": outbound_result,
-        "telegram_outbound_messages": outbound_results,
     }

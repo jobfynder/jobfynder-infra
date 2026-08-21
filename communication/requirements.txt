@@ -3,3 +3,5 @@ uvicorn[standard]==0.34.2
 httpx==0.28.1
 pydantic==2.11.4
 python-multipart==0.0.20
+aio-pika==9.4.3
+redis==5.0.8
