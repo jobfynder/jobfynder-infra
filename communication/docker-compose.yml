@@ -1,4 +1,16 @@
 services:
+
+  comm-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.comm-gateway
+    container_name: jobfynder-comm-gateway
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "8080:8080"
+
   npm:
     image: jc21/nginx-proxy-manager:latest
     container_name: jobfynder-npm
