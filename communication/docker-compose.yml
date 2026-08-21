@@ -8,8 +8,13 @@ services:
     restart: unless-stopped
     env_file:
       - .env
-    ports:
-      - "8080:8080"
+    # No "ports:" mapping -- comm-gateway is reached only through the npm
+    # container's TLS-terminated proxy at comm.jobfynder.com. Both
+    # containers share the communication_default bridge network, so npm
+    # resolves "comm-gateway:8080" internally without any host port
+    # publish. Previously published as 8080:8080, which let anyone bypass
+    # TLS entirely and hit the app directly over plain HTTP -- removed
+    # 2026-08-21.
 
   npm:
     image: jc21/nginx-proxy-manager:latest
@@ -35,9 +40,11 @@ services:
     image: rabbitmq:3-management
     container_name: jobfynder-rabbitmq
     restart: unless-stopped
+    env_file:
+      - .env
     environment:
-      RABBITMQ_DEFAULT_USER: jobfynder
-      RABBITMQ_DEFAULT_PASS: CHANGE_THIS_STRONG_PASSWORD
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
 
